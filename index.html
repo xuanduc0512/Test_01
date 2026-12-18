@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Công cụ xem và chỉnh sửa thuộc tính GeoJSON trên bản đồ.">
+  <title>GeoJSON Editor + Google Maps</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root{color-scheme:dark;--bg:#0f172a;--panel:#111827;--panel2:#1f2937;--line:#334155;--txt:#e5e7eb;--muted:#94a3b8;--accent:#38bdf8;--green:#22c55e;--orange:#f59e0b}
+    *{box-sizing:border-box}html,body,#app{height:100%;margin:0}body{font:14px "Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--txt)}
+    #app{display:flex;flex-direction:column;min-height:0}header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+    h1{font-size:16px;color:var(--accent);margin:0 12px 0 0}.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--txt);font:inherit;cursor:pointer}
+    .btn:hover{border-color:var(--accent)}.primary{background:var(--accent);border-color:var(--accent);color:#04222e;font-weight:600}.green{background:var(--green);border-color:var(--green);color:#04220f;font-weight:600}
+    input[type=file]{display:none}#main{display:flex;flex:1;min-height:0}.sidebar{width:320px;min-width:260px;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
+    .section{padding:10px 12px;border-bottom:1px solid var(--line)}.section h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin:0 0 8px}
+    input,select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:7px;font:inherit}input:focus,select:focus{outline:1px solid var(--accent)}
+    #search{width:100%}#features{flex:1;overflow:auto;padding:4px 8px}.item{padding:7px 8px;border-radius:6px;cursor:pointer;display:flex;gap:8px;align-items:center}.item:hover{background:var(--panel2)}.item.selected{background:#0e3a4a;outline:1px solid var(--accent)}
+    .item .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.muted{color:var(--muted);font-size:12px}
+    #attrs{overflow:auto;max-height:42%;padding:4px 12px 12px}.attr{display:flex;flex-direction:column;gap:4px;margin:7px 0}.attr label{font-size:12px;color:var(--accent)}.attr input{width:100%}
+    #workspace{flex:1;min-width:0;display:flex}.map-wrap,.google{position:relative;flex:1;min-width:0}.google{display:flex;flex-direction:column;border-left:2px solid var(--line)}#map{position:absolute;inset:0}.ghead{display:flex;gap:5px;align-items:center;padding:6px;background:var(--panel2)}.ghead span{flex:1;color:var(--muted);font-size:12px}
+    iframe{width:100%;height:100%;border:0}.frame{position:relative;flex:1;min-height:0;background:#000}.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--muted);pointer-events:none}
+    footer{display:flex;gap:18px;flex-wrap:wrap;padding:7px 12px;background:var(--panel);border-top:1px solid var(--line);font-size:12px;color:var(--muted)}footer b{color:var(--txt)}#message{color:var(--green)}
+    @media(max-width:850px){#main{flex-direction:column}.sidebar{width:auto;min-width:0;height:40%;border-right:0;border-bottom:1px solid var(--line)}#workspace{min-height:0}.google{display:none}.section.attrs-section{display:none}}
+  </style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🗺️ GeoJSON Editor</h1>
+    <label class="btn primary" for="file">📂 Import GeoJSON</label>
+    <input id="file" type="file" accept=".geojson,.json,application/geo+json,application/json">
+    <button id="export" class="btn green">💾 Export</button>
+    <button id="selectAll" class="btn">☑️ Chọn tất cả</button>
+    <button id="clear" class="btn">✖️ Bỏ chọn</button>
+    <span class="muted">Tải dữ liệu lên để bắt đầu chỉnh sửa.</span>
+  </header>
+  <main id="main">
+    <aside class="sidebar">
+      <section class="section">
+        <h2>Danh sách đối tượng (<span id="total">0</span>)</h2>
+        <input id="search" placeholder="🔎 Lọc theo tên / thuộc tính..." aria-label="Lọc đối tượng">
+      </section>
+      <div id="features" aria-label="Danh sách GeoJSON"></div>
+      <section class="section attrs-section"><h2>Thuộc tính đang chọn (<span id="selectedCount">0</span>)</h2></section>
+      <div id="attrs" class="attrs-section"><p class="muted">Chọn đối tượng trên bản đồ hoặc trong danh sách.</p></div>
+    </aside>
+    <section id="workspace">
+      <div class="map-wrap"><div id="map"></div></div>
+      <section class="google">
+        <div class="ghead"><span id="gTitle">Google Map / Street View</span><button class="btn" data-mode="map">🗺️ Map</button><button class="btn" data-mode="sat">🛰️ Satellite</button><button class="btn" data-mode="street">🚶 Street View</button></div>
+        <div class="frame"><iframe id="googleFrame" title="Google Maps" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe><div class="empty" id="googleEmpty">Chọn một đối tượng để xem vị trí trên Google Maps.</div></div>
+      </section>
+    </section>
+  </main>
+  <footer><span>Loại hình học: <b id="geom">—</b></span><span>Toạ độ đại diện (lat, lng): <b id="coords">—</b></span><span id="message" role="status">Sẵn sàng. Hãy Import một file GeoJSON.</span></footer>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  "use strict";
+  const map = L.map("map", {preferCanvas:true, maxZoom:22}).setView([16.05,108.22], 6);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom:22, maxNativeZoom:19, attribution:"© OpenStreetMap"
+  }).addTo(map);
+  let records = [], selected = new Set(), lastCenter = null, googleMode = "map";
+  const $ = id => document.getElementById(id);
+  const group = L.featureGroup().addTo(map);
+  const normalStyle = {color:"#38bdf8", weight:2, fillColor:"#38bdf8", fillOpacity:.12};
+  const selectedStyle = {color:"#f59e0b", weight:4, fillColor:"#f59e0b", fillOpacity:.4};
+  const escape = value => String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  function representative(geometry) {
+    if (!geometry || !geometry.coordinates) return null;
+    const points = [];
+    (function walk(coords) {
+      if (!Array.isArray(coords)) return;
+      if (typeof coords[0] === "number") points.push(coords);
+      else coords.forEach(walk);
+    })(geometry.coordinates);
+    if (!points.length) return null;
+    return [points.reduce((sum,p)=>sum+p[1],0)/points.length, points.reduce((sum,p)=>sum+p[0],0)/points.length];
+  }
+  function setMessage(text, error=false) { $("message").textContent=text; $("message").style.color=error?"#ef4444":"#22c55e"; }
+  function applyStyle(record) { if (record.layer.setStyle) record.layer.setStyle(selected.has(record.id)?selectedStyle:normalStyle); }
+  function updateStatus(record) {
+    const center=representative(record.feature.geometry);
+    $("geom").textContent=record.feature.geometry?.type || "—";
+    $("coords").textContent=center?`${center[0].toFixed(6)}, ${center[1].toFixed(6)}`:"—";
+    if (!center) return;
+    lastCenter=center;
+    updateGoogle(googleMode);
+  }
+  function renderList() {
+    const query=$("search").value.trim().toLowerCase();
+    $("total").textContent=records.length;
+    $("selectedCount").textContent=selected.size;
+    $("features").innerHTML=records.map((record,index)=>{
+      const props=record.feature.properties || {};
+      const label=props.name ?? props.id ?? `Feature ${index+1}`;
+      if (query && !(String(label)+" "+JSON.stringify(props)).toLowerCase().includes(query)) return "";
+      return `<div class="item${selected.has(record.id)?" selected":""}" data-id="${record.id}"><input type="checkbox" ${selected.has(record.id)?"checked":""} aria-label="Chọn ${escape(label)}"><span class="name">${escape(label)}</span><span class="muted">${escape(record.feature.geometry?.type || "—")}</span></div>`;
+    }).join("");
+  }
+  function renderAttrs() {
+    $("selectedCount").textContent=selected.size;
+    const chosen=records.filter(record=>selected.has(record.id));
+    if (!chosen.length) { $("attrs").innerHTML='<p class="muted">Chọn đối tượng trên bản đồ hoặc trong danh sách.</p>'; return; }
+    const keys=[...new Set(chosen.flatMap(record=>Object.keys(record.feature.properties || {})))];
+    if (!keys.length) { $("attrs").innerHTML='<p class="muted">Đối tượng chưa có thuộc tính.</p>'; return; }
+    $("attrs").innerHTML=keys.map(key=>{
+      const values=chosen.map(record=>record.feature.properties[key]);
+      const same=values.every(value=>JSON.stringify(value)===JSON.stringify(values[0]));
+      return `<div class="attr"><label>${escape(key)}</label><input data-key="${escape(key)}" value="${same?escape(values[0] ?? ""):""}" placeholder="${same?"":"(nhiều giá trị khác nhau)"}"></div>`;
+    }).join("");
+    $("attrs").querySelectorAll("input[data-key]").forEach(input=>input.addEventListener("change",()=>{
+      const value=input.value;
+      chosen.forEach(record=>record.feature.properties[input.dataset.key]=coerce(value));
+      renderList(); setMessage(`Đã cập nhật "${input.dataset.key}" cho ${chosen.length} đối tượng.`);
+    }));
+  }
+  function coerce(value) {
+    if (value==="true") return true;
+    if (value==="false") return false;
+    if (value.trim()!=="" && Number.isFinite(Number(value))) return Number(value);
+    return value;
+  }
+  function select(id, additive=false) {
+    if (!additive) {
+      const old=[...selected]; selected.clear();
+      old.forEach(previous=>{const record=records.find(item=>item.id===previous); if(record)applyStyle(record);});
+    }
+    if (selected.has(id) && additive) selected.delete(id); else selected.add(id);
+    const record=records.find(item=>item.id===id);
+    if (record) { applyStyle(record); updateStatus(record); }
+    renderList(); renderAttrs();
+  }
+  function loadGeoJSON(data) {
+    let features;
+    if (data?.type==="FeatureCollection" && Array.isArray(data.features)) features=data.features;
+    else if (data?.type==="Feature") features=[data];
+    else if (data?.type && data.coordinates) features=[{type:"Feature",properties:{},geometry:data}];
+    else throw new Error("Không tìm thấy Feature hoặc FeatureCollection hợp lệ.");
+    if (!features.length) throw new Error("Tệp không có đối tượng GeoJSON.");
+    group.clearLayers(); records=[]; selected.clear();
+    features.forEach((feature,index)=>{
+      if (!feature || feature.type!=="Feature" || !feature.geometry) return;
+      feature.properties=feature.properties && typeof feature.properties==="object" ? feature.properties : {};
+      const layer=L.geoJSON(feature,{pointToLayer:(_,latlng)=>L.circleMarker(latlng,{...normalStyle,radius:6}),style:normalStyle});
+      const inner=layer.getLayers()[0] || layer;
+      const record={id:String(index),feature,layer:inner};
+      inner.on("click",event=>{L.DomEvent.stop(event);select(record.id,event.originalEvent.ctrlKey||event.originalEvent.metaKey||event.originalEvent.shiftKey);});
+      records.push(record); group.addLayer(inner);
+    });
+    if (!records.length) throw new Error("Không có hình học GeoJSON được hỗ trợ.");
+    renderList(); renderAttrs();
+    try { map.fitBounds(group.getBounds().pad(.12)); } catch (_) {}
+    setMessage(`Đã nạp ${records.length} đối tượng.`);
+  }
+  $("file").addEventListener("change", async event=>{
+    const file=event.target.files?.[0]; if (!file) return;
+    try { loadGeoJSON(JSON.parse(await file.text())); }
+    catch(error) { setMessage(`Tệp không hợp lệ: ${error.message}`,true); }
+    event.target.value="";
+  });
+  $("features").addEventListener("click",event=>{
+    const item=event.target.closest(".item"); if (!item) return;
+    const additive=event.target.matches('input[type="checkbox"]') ? true : event.ctrlKey||event.metaKey||event.shiftKey;
+    if (event.target.matches('input[type="checkbox"]')) {
+      const id=item.dataset.id, record=records.find(entry=>entry.id===id);
+      if (event.target.checked) selected.add(id); else selected.delete(id);
+      if (record) { applyStyle(record); updateStatus(record); }
+      renderList(); renderAttrs();
+    } else select(item.dataset.id,additive);
+  });
+  $("search").addEventListener("input",renderList);
+  $("selectAll").addEventListener("click",()=>{selected=new Set(records.map(record=>record.id));records.forEach(applyStyle);renderList();renderAttrs();});
+  $("clear").addEventListener("click",()=>{selected.clear();records.forEach(applyStyle);renderList();renderAttrs();});
+  $("export").addEventListener("click",()=>{
+    if (!records.length) {setMessage("Chưa có dữ liệu để export.",true);return;}
+    const collection={type:"FeatureCollection",features:records.map(record=>({type:"Feature",properties:record.feature.properties,geometry:record.feature.geometry}))};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(collection,null,2)],{type:"application/geo+json"}));
+    const link=document.createElement("a");link.href=url;link.download="edited.geojson";link.click();URL.revokeObjectURL(url);
+    setMessage("Đã xuất file GeoJSON.");
+  });
+  function updateGoogle(mode) {
+    googleMode=mode;
+    if (!lastCenter) { $("googleEmpty").style.display="grid"; return; }
+    const [lat,lng]=lastCenter;
+    const base="https://maps.google.com/maps";
+    const query=mode==="street"?`${base}?q=&layer=c&cbll=${lat},${lng}&output=svembed`:`${base}?q=${lat},${lng}${mode==="sat"?"&t=k&z=18": "&z=17"}&output=embed`;
+    $("googleFrame").src=query; $("googleEmpty").style.display="none";
+    $("gTitle").textContent=`${mode==="street"?"Street View":mode==="sat"?"Satellite":"Map"} — ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  }
+  document.querySelectorAll("[data-mode]").forEach(button=>button.addEventListener("click",()=>updateGoogle(button.dataset.mode)));
+})();
+</script>
+</body>
+</html>
